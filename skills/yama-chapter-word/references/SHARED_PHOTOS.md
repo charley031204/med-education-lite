@@ -1,5 +1,7 @@
 # 공통사진 판정과 원본 연결
 
+> **적용 범위(1.4.0):** 이 계약은 이전 공통사진 Word(감사·역변환: `yama_photo_word.py`, `legacy_render.py`)와 `yama-word-obsidian`에 적용한다. 정방향 공통사진 빌드는 1.4.0에서 없어졌다. `build_docx.py`(`yama-print/1.4.4`)는 공통사진 부모 묶음과 manifest를 만들지 않는다. 1.4.0의 사진 병합 규칙은 [WORD_FORMAT.md](WORD_FORMAT.md) §4에 있다.
+
 `shared_photos.py`는 Word와 Obsidian이 함께 읽는 `yama-shared-photos/1`
 manifest를 만든다. 사진의 동일성 판정과 문항의 소속은 이 파일 하나에서 가져온다.
 새 형식으로 출력할 때 빌더는 현재 원문, 문항 목록, 이미지 파일을 다시 검증한다.

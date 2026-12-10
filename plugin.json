@@ -1,7 +1,8 @@
 {
   "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
   "name": "med-education-lite",
-  "description": "Token-conscious lecture, transcript, study-document and exam-question skills with source-first answers.",
+  "version": "1.0.0",
+  "description": "Curated six-skill medical study plugin combining upstream Med Education skills, an upgraded lecture+transcript study PDF/Word skill, and single-question source-first answers.",
   "author": { "name": "Med Education Plugin contributors" },
   "homepage": "https://github.com/charley031204/med-education-lite",
   "repository": "https://github.com/charley031204/med-education-lite",
@@ -11,12 +12,16 @@
     "com.openai": {
       "interface": {
         "displayName": "Med Education Lite",
-        "shortDescription": "Lecture-to-study pipeline with less repeated context",
-        "longDescription": "Six focused skills for RAW Markdown, question-only Word, polished page-tagged transcripts, PDF and editable Word study notes, Obsidian explanations and single-question answers. Local indexing, bounded evidence packets and deterministic builders reduce repeated input and generation.",
+        "shortDescription": "Curated six-skill lecture, transcript, YAMA, and single-question Q&A workflow",
+        "longDescription": "Six curated medical study skills: pdf-to-rawmd, yama-chapter-word, med-transcript-polish, and yama-word-obsidian synced from Med Education Plugin (v1.4.6); transcript-study-pdf upgraded for friendly full lecture+transcript integration with active lecture figures and lecture-only class-coverage notes; and yama-question-answer for single-question source-first answers.",
         "developerName": "Med Education Plugin contributors",
         "category": "Productivity",
         "capabilities": ["Read", "Write"],
-        "defaultPrompt": ["pdf-to-rawmd로 이 강의자료를 원문과 실제 그림을 보존한 RAW MD로 변환해줘.", "transcript-pdf-study로 녹음정제 PART 2와 강의록·기출을 반영한 PDF와 Word 정리본을 만들어줘.", "yama-question-answer로 이 한 문항을 강의록과 Script 근거부터 찾아 설명해줘."]
+        "defaultPrompt": [
+          "pdf-to-rawmd로 이 강의자료를 원문과 실제 그림을 보존한 RAW MD로 변환해줘.",
+          "transcript-study-pdf로 강의록과 녹음정제본을 누락 없이 자연스러운 설명형 문체로 통합하고 강의록 이미지와 수업 미언급·참고 여부를 표시한 PDF·Word 정리본을 만들어줘.",
+          "yama-question-answer로 이 한 문항을 강의록과 Script 근거부터 찾아 설명해줘."
+        ]
       }
     }
   }

@@ -9,6 +9,7 @@ import io
 import json
 import math
 import re
+import tempfile
 import unicodedata
 from copy import deepcopy
 from pathlib import Path
@@ -47,10 +48,25 @@ if not any(signature == b"\xff\xd8\xff" for _, _, signature in docx.image.SIGNAT
 
 
 FORMAT_SPEC = "yama-print/1.0.7"
-MIN_IMAGE_CM = 8.0
+# Shrink floor for image width, by the number of images in one question block
+# (yama-print/1.4.0). Keeping all images of one question on one page has priority.
+IMAGE_FLOOR_CM = ((1, 6.0), (2, 5.0))
+MIN_IMAGE_CM = 4.0  # three or more images; also the absolute floor
+
+
+def min_image_cm(count):
+    """Return the shrink floor (cm) for a block with `count` images."""
+    for limit, floor in IMAGE_FLOOR_CM:
+        if count <= limit:
+            return floor
+    return MIN_IMAGE_CM
 PT_TO_CM = 2.54 / 72
 _YEAR = r"(?:(?:건양대)?\d{1,4}|연도미상)"
-LABEL = re.compile(rf"^(?:(?:\[)?(?:\*\*)?{_YEAR}(?:[·,/]{_YEAR})*(?:년)?\s*(?:첨부(?: 이미지)?|복기 이미지)(?:\*\*)?(?:\])?|공통 사진 [^\n]+|\[Figure [^\n]+\])$")
+LABEL = re.compile(rf"^(?:(?:\[)?(?:\*\*)?{_YEAR}(?:[·,/]{_YEAR})*(?:년)?\s*(?:첨부(?: 이미지)?|복기 이미지)(?:\*\*)?(?:\])?|공통 사진 [^\n]+)$")
+
+
+TRAILING_IMAGE_LABEL = re.compile(r"(?:그림|사진|영상)\s*(?:표지|표기|표시)\s*[:：].+")
+PANEL_LABEL = re.compile(r"(?:사진|그림|도판|Figure|Fig\.)\s*[-.#]?\s*[(\[]?[\dA-Z가-힣]+[)\]]?|[LR]|[LR]PA|PA[- ](?:LT|RT)", re.I)
 
 
 def iter_paragraphs(parent):
@@ -95,41 +111,22 @@ def find_panel_gap(image):
     return min(candidates, key=lambda band: abs(sum(band) / 2 - gray.height / 2), default=None)
 
 
-def measure_word(path, blocks, label_rows, paragraph_names, *, export_pdf=None):
+def measure_word(path, blocks, label_rows, paragraph_names):
     """Measure the exact saved artifact with a separate, read-only Word instance."""
     try:
         import pythoncom
         import win32com.client
-        import win32gui
-        import win32process
     except ImportError as exc:
         return {"available": False, "status": "UNAVAILABLE", "error": str(exc)}
     app = document = None
-    owned = False
     pythoncom.CoInitialize()
     try:
-        existing_pids = set(win32process.EnumProcesses())
         app = win32com.client.DispatchEx("Word.Application")
-        new_windows = []
-
-        def collect_window(hwnd, _):
-            if win32gui.GetClassName(hwnd) == "OpusApp":
-                _, pid = win32process.GetWindowThreadProcessId(hwnd)
-                if pid and pid not in existing_pids:
-                    new_windows.append(hwnd)
-
-        win32gui.EnumWindows(collect_window, None)
-        if len(new_windows) != 1 or win32gui.IsWindowVisible(new_windows[0]) or app.Visible:
-            return {"available": False, "status": "ERROR",
-                    "error": "Word automation did not start one separate hidden Word window."}
-        owned = True
+        app.Visible = False
         app.DisplayAlerts = 0
-        app.AutomationSecurity = 3
-        document = app.Documents.Open(str(Path(path).resolve()), ReadOnly=True, Visible=False,
+        document = app.Documents.Open(str(Path(path).resolve()), ReadOnly=True,
                                       AddToRecentFiles=False, ConfirmConversions=False)
         document.Repaginate()
-        if export_pdf is not None:
-            document.ExportAsFixedFormat(str(export_pdf), 17)
 
         def location(name):
             region = document.Bookmarks(name).Range
@@ -160,7 +157,7 @@ def measure_word(path, blocks, label_rows, paragraph_names, *, export_pdf=None):
                 document.Close(False)
             except Exception:
                 pass  # A disconnected Word instance must still produce CHECK.
-        if owned and app is not None:
+        if app is not None:
             try:
                 app.Quit()
             except Exception:
@@ -169,7 +166,8 @@ def measure_word(path, blocks, label_rows, paragraph_names, *, export_pdf=None):
 
 
 class YamaLayout:
-    def __init__(self, document, source_dirs=()):
+    def __init__(self, document, source_dirs=(), *, parallel_images=False):
+        self.parallel_images = parallel_images
         self.document = document
         self.source_dirs = sorted({Path(path).resolve() for path in source_dirs}, key=str)
         self.before = _snapshot(self.source_dirs)
@@ -279,11 +277,15 @@ class YamaLayout:
     def _table(self, block, units, kind="horizontal"):
         count = len(units)
         image_width = self.width_cm / count - .2
-        if image_width < MIN_IMAGE_CM:
-            self.issues.append(f"{block['key']}: {count}열 가로 배치는 이미지 폭 8cm 하한을 지킬 수 없음")
+        floor = self._floor(block)
+        if image_width < floor:
+            self.issues.append(f"{block['key']}: {count}열 가로 배치는 이미지 폭 {floor:g}cm 하한을 지킬 수 없음")
             return False
         table = self.document.add_table(rows=1, cols=count)
         table.autofit = False
+        caption = OxmlElement("w:tblCaption")
+        caption.set(qn("w:val"), "YamaImageRow")
+        table._tbl.tblPr.append(caption)
         borders = OxmlElement("w:tblBorders")
         for edge in ("top", "left", "bottom", "right", "insideH", "insideV"):
             border = OxmlElement(f"w:{edge}")
@@ -309,12 +311,14 @@ class YamaLayout:
                 cell._tc.remove(paragraph)
             for node in nodes:
                 cell._tc.append(node)
+                if node.tag != qn("w:p"):
+                    continue
                 paragraph = Paragraph(node, self.document)
-                paragraph.paragraph_format.space_before = Cm(0)
-                if paragraph.text.strip():
+                if node is nodes[0] and LABEL.fullmatch(paragraph.text.strip()):
+                    paragraph.paragraph_format.space_before = Cm(0)
                     labels.append(node)
                 for shape in self._shapes([node]):
-                    target = max(MIN_IMAGE_CM, min(shape.width.cm, image_width))
+                    target = max(floor, min(shape.width.cm, image_width))
                     ratio = target / shape.width.cm
                     shape.height = Cm(shape.height.cm * ratio)
                     shape.width = Cm(target)
@@ -328,6 +332,42 @@ class YamaLayout:
 
     def _horizontal(self, block):
         units = self._units(block["elements"])
+        if self.parallel_images and len(units) >= 2:
+            # Each panel ends with its picture. Keep all intervening source
+            # paragraphs/tables in reading order, ahead of the next picture.
+            start, end, _ = units[0]
+            while start and block["elements"][start - 1].tag == qn("w:p"):
+                preceding = block["elements"][start - 1]
+                if not PANEL_LABEL.fullmatch(Paragraph(preceding, self.document).text.strip()):
+                    break
+                start -= 1
+            units[0] = (start, end, block["elements"][start:end])
+            for index, (start, end, _) in enumerate(units):
+                if index:
+                    start = units[index - 1][1]
+                # Explicit post-image markings stay in their own cell, even
+                # for the final panel; following choices stay full width.
+                while end < len(block["elements"]):
+                    node = block["elements"][end]
+                    if node.tag != qn("w:p") or not TRAILING_IMAGE_LABEL.fullmatch(
+                            Paragraph(node, self.document).text.strip()):
+                        break
+                    end += 1
+                units[index] = (start, end, block["elements"][start:end])
+            capacity = int(self.width_cm / (self._floor(block) + .2))
+            if capacity < 2:
+                self.issues.append(f"{block['key']}: insufficient width for two readable images")
+                return
+            row_count = math.ceil(len(units) / capacity)
+            base, extra = divmod(len(units), row_count)
+            rows, start = [], 0
+            for row in range(row_count):
+                end = start + base + int(row < extra)
+                rows.append(units[start:end])
+                start = end
+            for row in reversed(rows):
+                self._table(block, row)
+            return
         groups = []
         for unit in units:
             if groups and groups[-1][-1][1] == unit[0]:
@@ -338,10 +378,10 @@ class YamaLayout:
             if len(group) > 1:
                 self._table(block, group)
 
-    def _split(self, block):
+    def _split(self, block, workspace):
         shapes = self._shapes(block["elements"])
         units = self._units(block["elements"])
-        if len(shapes) != 1 or len(units) != 1 or self.width_cm / 2 - .2 < MIN_IMAGE_CM:
+        if len(shapes) != 1 or len(units) != 1 or self.width_cm / 2 - .2 < min_image_cm(2):
             return
         shape = shapes[0]
         relation = shape._inline.xpath(".//a:blip")[0].get(qn("r:embed"))
@@ -350,24 +390,23 @@ class YamaLayout:
             gap = find_panel_gap(image)
             if gap is None:
                 return
-            panels = []
-            for box in ((0, 0, image.width, gap[0]), (0, gap[1], image.width, image.height)):
+            panel_paths = []
+            for index, box in enumerate(((0, 0, image.width, gap[0]), (0, gap[1], image.width, image.height))):
                 jpeg = image.format == "JPEG"
-                panel = io.BytesIO()
+                path = workspace / f"panel-{len(self.transformations)}-{index}.{'jpg' if jpeg else 'png'}"
                 options = {"qtables": image.quantization, "subsampling": JpegImagePlugin.get_sampling(image)} if jpeg else {}
-                image.crop(box).save(panel, format="JPEG" if jpeg else "PNG", **options)
-                panel.seek(0)
-                panels.append(panel)
+                image.crop(box).save(path, **options)
+                panel_paths.append(path)
         start, end, original_nodes = units[0]
         original_image = original_nodes[-1]
         retained_starts = [deepcopy(n) for n in original_image if n.tag == qn("w:bookmarkStart")]
         retained_ends = [deepcopy(n) for n in original_image if n.tag == qn("w:bookmarkEnd")]
         nodes = list(original_nodes[:-1])
-        for panel in panels:
+        for path in panel_paths:
             paragraph = self.document.add_paragraph()
             if original_image.find(qn("w:pPr")) is not None:
                 paragraph._p.insert(0, deepcopy(original_image.find(qn("w:pPr"))))
-            paragraph.add_run().add_picture(panel, width=Cm(MIN_IMAGE_CM))
+            paragraph.add_run().add_picture(str(path), width=Cm(min_image_cm(2)))
             nodes.append(paragraph._p)
         for marker in retained_starts:
             nodes[len(original_nodes) - 1].insert(0, marker)
@@ -382,7 +421,7 @@ class YamaLayout:
                      (start + len(first_nodes), start + len(nodes), [nodes[-1]])]
         self._table(block, new_units, kind="split")
         self.transformations[-1].update({"source_sha256": hashlib.sha256(blob).hexdigest(),
-                                        "panel_sha256": [hashlib.sha256(panel.getvalue()).hexdigest() for panel in panels],
+                                        "panel_sha256": [hashlib.sha256(path.read_bytes()).hexdigest() for path in panel_paths],
                                         "original_inline_shapes": 1, "panel_count": 2,
                                         "gap_rows": list(gap)})
 
@@ -397,9 +436,10 @@ class YamaLayout:
         shapes = self._shapes(block["elements"])
         if not shapes:
             return
+        floor = self._floor(block)
         changed = False
         for shape in shapes:
-            target = max(MIN_IMAGE_CM, shape.width.cm * factor)
+            target = max(floor, shape.width.cm * factor)
             if target < shape.width.cm:
                 shape.height = Cm(shape.height.cm * target / shape.width.cm)
                 shape.width = Cm(target)
@@ -407,9 +447,12 @@ class YamaLayout:
         if changed:
             self.transformations.append({"kind": "resize", "block": block["key"],
                                          "text_height_cm": round(text_height, 3), "reserve_cm": 1.5,
-                                         "minimum_width_cm": MIN_IMAGE_CM})
+                                         "minimum_width_cm": floor})
         if self._block_height(block, measurements) > self.height_cm:
-            self.issues.append(f"{block['key']}: 이미지 폭 8cm 하한에서 블록이 한 페이지를 초과함")
+            self.issues.append(f"{block['key']}: 이미지 폭 {floor:g}cm 하한에서 블록이 한 페이지를 초과함")
+
+    def _floor(self, block):
+        return min_image_cm(len(self._shapes(block["elements"])))
 
     def _image_widths(self, node, width_cm, cap=False):
         valid = True
@@ -473,16 +516,17 @@ class YamaLayout:
         path.parent.mkdir(parents=True, exist_ok=True)
         expected_text = [p.text for p in iter_paragraphs(self.document) if p.text]
         original_images = len(self.document.inline_shapes)
-        for block in self.blocks:
-            self._horizontal(block)
-            for node in block["elements"]:
-                self._image_widths(node, self.width_cm, cap=True)
-            if self._block_height(block) > self.height_cm:
-                self._split(block)
-            if self._block_height(block) > self.height_cm:
-                self._shrink(block)
-        label_names = self._prepare_bookmarks()
-        self.document.save(path)
+        with tempfile.TemporaryDirectory(prefix="yama-layout-") as temp:
+            for block in self.blocks:
+                self._horizontal(block)
+                for node in block["elements"]:
+                    self._image_widths(node, self.width_cm, cap=True)
+                if self._block_height(block) > self.height_cm:
+                    self._split(block, Path(temp))
+                if self._block_height(block) > self.height_cm:
+                    self._shrink(block)
+            label_names = self._prepare_bookmarks()
+            self.document.save(path)
         word = measure_word(path, self.blocks, label_names, list(self.paragraph_names.values()))
         attempts = 1
         if word.get("available") and word.get("status") == "OK":
@@ -490,12 +534,30 @@ class YamaLayout:
             overflow = [block for block in self.blocks if self._block_height(block, measurements) > self.height_cm
                         or block["key"] in word.get("spans_pages", [])]
             if overflow:
-                for block in overflow:
-                    previous = len(self.transformations)
-                    self._split(block)
-                    if self._block_height(block, measurements) > self.height_cm or len(self.transformations) == previous:
-                        self._shrink(block, measurements)
-                label_names = self._prepare_bookmarks()
+                with tempfile.TemporaryDirectory(prefix="yama-layout-") as temp:
+                    for block in overflow:
+                        previous = len(self.transformations)
+                        self._split(block, Path(temp))
+                        if self._block_height(block, measurements) > self.height_cm or len(self.transformations) == previous:
+                            self._shrink(block, measurements)
+                    label_names = self._prepare_bookmarks()
+                    self.document.save(path)
+                word = measure_word(path, self.blocks, label_names, list(self.paragraph_names.values()))
+                attempts += 1
+        if self.parallel_images and word.get("status") == "OK" and word.get("spans_pages"):
+            changed = False
+            for block in self.blocks:
+                if block["key"] not in word["spans_pages"]:
+                    continue
+                floor = self._floor(block)
+                for shape in self._shapes(block["elements"]):
+                    if shape.width.cm > floor + .001:
+                        shape.height = Cm(shape.height.cm * floor / shape.width.cm)
+                        shape.width = Cm(floor)
+                        changed = True
+                        self.transformations.append({"kind": "resize", "block": block["key"],
+                                                     "reason": "measured_page_break", "minimum_width_cm": floor})
+            if changed:
                 self.document.save(path)
                 word = measure_word(path, self.blocks, label_names, list(self.paragraph_names.values()))
                 attempts += 1
@@ -529,6 +591,8 @@ class YamaLayout:
             "actual_pagination": available and not word.get("spans_pages"),
             "image_count": len(reloaded.inline_shapes) == expected_images and (not available or word["inline_shapes"] == expected_images),
             "minimum_image_width": all(width >= MIN_IMAGE_CM - .001 for width in widths)
+                                   and all(shape.width.cm >= self._floor(b) - .001
+                                           for b in self.blocks for shape in self._shapes(b["elements"]))
                                    and (not available or all(width >= MIN_IMAGE_CM - .001 for width in word["image_widths_cm"])),
             "maximum_image_width": all(self._image_widths(node, self.width_cm) for b in self.blocks for node in b["elements"]),
             "label_alignment": available and word.get("label_alignment", False),
@@ -537,6 +601,12 @@ class YamaLayout:
                               and (not available or len(word["blocks"]) == len(self.blocks)),
             "source_integrity": not any(integrity[key] for key in ("added", "removed", "changed", "missing_directories")),
         }
+        if self.parallel_images:
+            checks["parallel_images"] = all(
+                shape._inline.xpath("ancestor::w:tbl[w:tblPr/w:tblCaption[@w:val='YamaImageRow']]")
+                for block in self.blocks if len(self._shapes(block["elements"])) > 1
+                for shape in self._shapes(block["elements"])
+            )
         if not available:
             self.issues.append(f"Word COM 실제 페이지/라벨 검증 불가: {word.get('error', word['status'])}")
         for name, passed in checks.items():

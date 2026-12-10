@@ -8,7 +8,7 @@ from pathlib import Path
 import re
 import sys
 
-SHARED = Path(__file__).resolve().parents[2] / "yama-word-obsidian" / "scripts"
+SHARED = Path(__file__).resolve().parent
 sys.path.insert(0, str(SHARED))
 from question_index import EMBED, normalize, read_json, stamp, verify_stamp, write_index
 

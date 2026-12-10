@@ -1,0 +1,7 @@
+interface:
+  display_name: "Yama Word Obsidian"
+  short_description: "Word 야마를 근거 기반 Obsidian 해설집으로 변환"
+  default_prompt: "Use $yama-word-obsidian to turn this validated Yama Word file and its lecture sources into an explained Obsidian bank."
+
+policy:
+  allow_implicit_invocation: true

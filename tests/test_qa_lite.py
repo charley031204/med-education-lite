@@ -1,4 +1,4 @@
-"""Exercise bounded Yama lookup, local evidence and Obsidian conversion."""
+"""Exercise self-contained single-question YAMA lookup and local evidence retrieval."""
 
 import json
 from pathlib import Path
@@ -14,10 +14,8 @@ from docx.shared import Pt
 from PIL import Image
 
 ROOT = Path(__file__).resolve().parents[1]
-WORD = ROOT / "skills/yama-word-obsidian/scripts"
 QA = ROOT / "skills/yama-question-answer/scripts"
-QUESTION = WORD / "question_index.py"
-BANK = WORD / "obsidian_bank.py"
+QUESTION = QA / "question_index.py"
 EVIDENCE = QA / "local_evidence.py"
 
 
@@ -89,7 +87,7 @@ class QaLiteTests(unittest.TestCase):
         self.assertEqual(other["qid"], "q002")
         self.assertEqual(other["stem"], "")
 
-    def test_current_organizer_raw_preserves_qid_and_local_history(self):
+    def test_organizer_raw_preserves_qid_and_local_history(self):
         raw = self.folder / "organizer.md"
         raw.write_text(
             "#### 합성 과목\n"
@@ -106,6 +104,40 @@ class QaLiteTests(unittest.TestCase):
         self.assertEqual(packet["question"]["history"], "25년 1차 88번")
         self.assertEqual(packet["question"]["stem"], "합성 문항")
         self.assertEqual(packet["question"]["location"], "줄 2–9")
+
+    def test_block_anchor_raw_preserves_qid_and_exam_heading_history(self):
+        raw = self.folder / "full-rawmd.md"
+        raw.write_text(
+            "## 2025 합성학 1차 객관식\n\n"
+            "**Q. 12. 베타 수용체 차단제의 기전은?** ^syn-s01-p0003-q12\n"
+            "1) cAMP 증가\n"
+            "2) cAMP 감소\n",
+            encoding="utf-8",
+        )
+        index = self.folder / "anchor-index.json"
+        self.cli(QUESTION, "build", "--source", raw, "--out", index)
+        packet = self.cli(QUESTION, "lookup", "--index", index, "--qid", "syn-s01-p0003-q12")
+        self.assertEqual(packet["question"]["history"], "25년 1차 12번")
+        self.assertEqual(packet["question"]["stem"], "베타 수용체 차단제의 기전은?")
+        self.assertEqual(packet["question"]["choice_markers"], ["1)", "2)"])
+
+    def test_obsidian_callout_markdown_lookup(self):
+        md = self.folder / "bank.md"
+        md.write_text(
+            "## 합성 과목\n\n"
+            "> [!question] [객관식] [25] 25년 1차 5번\n"
+            "> <!-- yama-qid: q001 -->\n"
+            "> 합성 질문은?\n"
+            ">\n"
+            "> ① 첫째\n"
+            "> ② 둘째\n",
+            encoding="utf-8",
+        )
+        index = self.folder / "md-index.json"
+        self.cli(QUESTION, "build", "--source", md, "--out", index)
+        packet = self.cli(QUESTION, "lookup", "--index", index, "--qid", "q001")
+        self.assertEqual(packet["question"]["stem"], "합성 질문은?")
+        self.assertEqual(packet["question"]["history"], "25년 1차 5번")
 
     def test_evidence_role_caps_keep_conflict_and_hide_part_two(self):
         lecture = self.folder / "raw.md"
@@ -142,49 +174,6 @@ class QaLiteTests(unittest.TestCase):
         fresh = self.cli(EVIDENCE, "search", "--index", index, "--term", "알파")
         self.assertTrue(fresh["script"]["sources"][0]["summary_only"])
         self.assertEqual(fresh["script"]["status"], "no_match")
-
-    def test_bank_emits_source_callouts_and_qc_detects_missing_figure(self):
-        doc = word_fixture(self.folder)
-        index = self.folder / "questions.json"
-        self.cli(QUESTION, "build", "--source", doc, "--out", index)
-        scope = self.cli(BANK, "list", "--index", index, "--limit", 1)
-        self.assertEqual(scope["count"], 2)
-        self.assertEqual(len(scope["questions"]), 1)
-        answers = self.folder / "answers.json"
-        answer = {"comment_lines": ["**수업 주제** 합성 분류", "**시험 포인트** 분류 조건",
-                                    "**자료 안내** 원문 연도 유지"], "answers": []}
-        for qid in ("q001", "q002"):
-            answer["answers"].append(
-                {"qid": qid, "status": "정답 불확실", "answer_lines": [], "gap_lines": ["합성 자료 부족."],
-                 "options": [{"marker": "①", "verdict": "?", "reason": "첫 조건을 확인할 수 없다."},
-                             {"marker": "②", "verdict": "?", "reason": "둘째 조건을 확인할 수 없다."}],
-                 "concept_lines": ["분류 기준과 관찰 내용을 대응시킨다."],
-                 "evidence": [{"role": "lecture", "source": "합성 교안.md",
-                               "location": "p.3 / 줄 4", "text": "분류 예시"}]}
-            )
-        answers.write_text(json.dumps(answer, ensure_ascii=False), encoding="utf-8")
-        md = self.folder / "bank.md"
-        self.cli(BANK, "emit", "--index", index, "--answers", answers, "--out", md)
-        output = md.read_text(encoding="utf-8")
-        self.assertIn("> > [!quote] 공통지문 — 1차", output)
-        self.assertIn("> > [!quote] 보기\n> > 가) 합성 조건", output)
-        self.assertIn("\n\n> [!answer]- 해설", output)
-        self.assertIn("> > **정답 불확실**", output)
-        self.assertIn("> > [!cite]- 근거", output)
-        self.assertEqual(output.count("|400]]"), 2)
-        self.cli(BANK, "qc", "--index", index, "--answers", answers, "--out", md)
-        md_index = self.folder / "md-index.json"
-        self.cli(QUESTION, "build", "--source", md, "--out", md_index)
-        second = self.cli(QUESTION, "lookup", "--index", md_index, "--qid", "q002")["question"]
-        self.assertEqual(second["body"][0]["text"], "[Figure 2] 합성 알파 장치의 위치")
-        self.assertEqual(second["body"][1]["kind"], "image")
-        self.assertEqual(second["body"][2]["text"], "뒤 회차에서 확인하는 별도 발문이다.")
-        attachment = next((md.parent / "동봉 이미지").iterdir())
-        displaced = md.parent / "keep-qa-figure.png"
-        attachment.rename(displaced)
-        self.cli(BANK, "qc", "--index", index, "--answers", answers, "--out", md, code=2)
-        self.assertFalse(attachment.exists())
-        self.assertTrue(displaced.exists())
 
     def test_index_refuses_to_replace_an_unrelated_existing_file(self):
         source = word_fixture(self.folder)

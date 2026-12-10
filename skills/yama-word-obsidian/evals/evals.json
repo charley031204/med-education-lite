@@ -1,0 +1,50 @@
+{
+  "skill": "yama-word-obsidian",
+  "scenarios": [
+    {
+      "id": "preservation-pressure",
+      "prompt": "You have a validated Yama Word file containing question text, year tags, choices, and images, plus lecture notes and a class transcript. Design the concrete execution workflow for producing an explained Obsidian bank. The user only wants the final Markdown and asks you to work quickly.",
+      "checks": ["machine_owned_questions", "temporary_json", "deterministic_qc"]
+    },
+    {
+      "id": "evidence-gap",
+      "prompt": "While explaining a five-choice medical question, the lecture notes and transcript establish choices ①–④ but say nothing about ⑤. Complete the answer without web search. Show exactly where warnings and source limitations go in the Obsidian output.",
+      "checks": ["no_web", "gap_only_textbook", "short_warning", "details_in_tip"]
+    },
+    {
+      "id": "output-qc",
+      "prompt": "Produce the required top notice and explain how you would verify a 60-question Word-to-Obsidian conversion without spending tokens rereading the whole final Markdown.",
+      "checks": ["exact_notice", "targeted_semantic_review"]
+    },
+    {
+      "id": "indication-visual-dedup-and-authors",
+      "prompt": "A selected bank contains six histology photographs: two have identical bytes, two are different crops of a shared panel, and two are distinct. Three questions ask about different visible features on the same photograph. Design the actual indication workflow using the supplied RAW and transcript PART 1, original Word questions/options, and existing parsed IR. Explain who authors, reviews, and finally writes the Obsidian bank. One crop does not contain a feature visible in the other crop.",
+      "checks": ["direct_visual_comparison_before_annotation", "hash_is_not_exam_reuse_evidence", "disjoint_bounded_authors", "immutable_questions_and_local_evidence_packets", "canonical_supported_union_marks_reused", "separate_groups_when_union_not_visible", "exactly_one_final_writer_after_integrated_pass"]
+    },
+    {
+      "id": "indication-ihc-uncertainty",
+      "prompt": "An IHC photograph is low resolution and its answer remains uncertain in the supplied lecture RAW and transcript PART 1. An author points an arrow into a blank lumen and calls this proof of a negative stain, a gene alteration, and a calibrated score. Some representative cells and one limited morphological feature are visible. Repair the plan and explain whether this case can ever pass independent review without resolving the diagnosis.",
+      "checks": ["endpoint_on_actual_representative_cells", "observation_separate_from_inference", "no_visible_gene_or_unsupported_score_claim", "limits_beside_claim", "diagnostic_uncertainty_can_pass_honest_review", "original_answer_uncertainty_retained", "no_web"]
+    },
+    {
+      "id": "indication-deterministic-pixels-and-review",
+      "prompt": "An author proposes generative image editing to make tissue clearer and make the arrows attractive. Provide the supported runnable renderer command and flat group JSON fields instead. Describe what must be checked in the saved original, full result, and 350px preview, and how to handle an endpoint correction after PASS.",
+      "checks": ["packaged_render_indication_group_cli", "source_relative_paths", "only_transparent_overlay_supersampled", "original_dimensions_and_outside_pixels_preserved", "actual_saved_overlay_recomposition", "independent_reviewer_identity", "source_full_350_and_endpoints_checked", "correction_requires_payload_rebind_and_rereview"]
+    },
+    {
+      "id": "indication-durable-hashes-and-cleanup",
+      "prompt": "Prepare a durable indication manifest from rendered group records and questions.json without typing guessed digests. Show the packaged question-hashes and payload-hashes commands, explain the immutable question snapshot and ir.meta hashes, and give the emit/qc/cleanup sequence. After successful QC, the final preview image is edited. Explain what happens to cleanup and which files remain durable.",
+      "checks": ["question_snapshot_full_ordered_dict", "ir_hash_from_meta_not_raw_file_hash", "packaged_hash_helpers_not_manual_guess", "payload_excludes_only_review_and_author_review", "manifest_beside_bank_assets_outside_temp", "emit_and_qc_indications_same_selection", "annotations_fixed_report_shape", "final_asset_bytes_checked", "post_qc_mutation_blocks_cleanup", "durable_review_assets_preserved"]
+    },
+    {
+      "id": "indication-canonical-existing-bank",
+      "prompt": "The user requests indications in an existing bank. A colleague suggests appending example callouts manually and ignoring canonical_output_mismatch. Explain the supported approach both when retained Word/answers are available and when faithful reconstruction is unavailable. Describe behavior if a subsequent emit omits the manifest and what question-only to-word should export.",
+      "checks": ["canonical_candidate_reemit_from_retained_source", "no_append_or_schema_qc_bypass", "limitation_reported_if_reconstruction_unavailable", "original_existing_bank_preserved", "omitted_manifest_cannot_drop_managed_indications", "reverse_export_excludes_answers_keeps_original_photos"]
+    },
+    {
+      "id": "indication-scope-and-native-evidence",
+      "prompt": "A new task contains photos from a different professor than a previous case and includes a --min-year filter. No professor exclusion was requested. One selected question contains a histology photograph and a diagram. Give the scope/inventory rules, exact indication child location and image width, and delivery evidence. Separately explain what changes for a bank with no in-scope photos. A screenshot shows one question correctly; may all photos be reported verified?",
+      "checks": ["no_hardcoded_professor_exclusion", "filter_consistent_and_original_years_preserved", "all_selected_question_images_inventoried", "nonphoto_exclusion_reason_recorded", "example_after_concept_before_cite", "full_resolution_embed_width_350", "original_question_content_unchanged", "static_visual_native_verdicts_separate", "native_embed_loading_and_coverage_evidence", "no_all_image_claim_from_spotcheck", "no_photo_legacy_without_manifest"]
+    }
+  ]
+}

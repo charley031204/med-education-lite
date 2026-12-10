@@ -1,23 +1,104 @@
 ---
 name: yama-word-obsidian
-description: 문항 전용 Yama Word를 강의록과 녹음정제 Script를 근거로 해설이 붙은 Obsidian 문항집으로 바꾼다. 단일 기출 문항 질문에는 yama-question-answer를 사용한다.
+description: Use when converting a validated question-only Yama Word document into an explained Obsidian question bank using supplied lecture notes and a class transcript, including numbered histology/IHC photo indications, or exporting an existing Obsidian question bank to question-only Word.
 ---
 
-# Yama Word → Obsidian
+# Yama Word Obsidian
 
-문항 전용 Word가 문두·선지·연도·회차·번호·공통지문·그림의 원본이다. 강의록과 Script로 해설을 작성한다. Lite는 Word→Obsidian 정방향을 지원한다.
+Create an Obsidian 해설집 from a validated **question-only** Yama Word file, supplied lecture notes, and a class transcript. The Word file is the immutable question base; the lecture sources are the answer evidence. Do not require Rawmd or an answer-bearing Word file.
 
-1. 사용자가 지정한 Word, 대응 강의록과 Script를 확인한다. 작업 폴더에 인덱스를 한 번 생성한다. `$WordSkill`과 `$QaSkill`은 현재 패키지에 포함된 각 스킬의 디렉터리다.
-2. `list`로 최대 10개씩 ID를 열고 `lookup`으로 한 문항의 원문과 필요한 그림을 조회한다. Word 문항 수, 섹션, 공통지문과 그림을 확인한다. 문항이 누락되거나 필요한 지문·그림을 못 찾으면 해당 원본 위치를 먼저 확인한다.
-3. [답안 원칙](references/answer-principles.md)을 읽는다. [단일 문항 스킬](../yama-question-answer/SKILL.md)의 로컬 자료 검색 명령으로 필요한 근거만 연다. [Obsidian 답안 형식](references/obsidian-format.md)에 따라 ID별로 해설을 작성한다. 강의록과 Script 모두에 필요한 설명이 없을 때 표준교과서로 해당 부분만 보충할 수 있다. 이 해설집에는 웹 검색 결과를 사용하지 않는다.
-4. `emit`으로 Markdown과 실제 그림을 저장한다. `qc`로 저장 내용을 확인한다. 각 문항의 번호·선지·지문·그림 연결, 선지별 판단 이유와 근거를 원본에 대조한다. 형식 검증과 내용 검토 결과를 구분해서 보고한다.
+## Preflight and parsing
+
+For any Word containing photographs or other images, read [the shared photograph contract](references/SHARED_PHOTOS.md). Word must already contain the complete reviewed photo manifest and successful measured QC. Obsidian preserves that grouping. A legacy image Word produces inventory data with `CHECK`; rebuild and verify the question-only Word before continuing. Do not approve a later Obsidian-only regrouping. No-photo Word keeps the existing workflow.
+
+Before parsing, read [the input contract](references/INPUT_SPEC.md). Confirm that the Word file is the validated question-only source, and that both lecture notes and transcript are available. Do not retype, normalize, reorder, or supplement the Word-derived question content by hand.
+
+Resolve the installed Skill root once for this task, then run the parser:
 
 ```powershell
-python "$WordSkill/scripts/question_index.py" build --source BASE.docx --out WORK/questions.json
-python "$WordSkill/scripts/obsidian_bank.py" list --index WORK/questions.json --offset 0 --limit 5
-python "$WordSkill/scripts/question_index.py" lookup --index WORK/questions.json --qid QID --figures WORK/figures
-python "$WordSkill/scripts/obsidian_bank.py" emit --index WORK/questions.json --answers WORK/answers.json --out OUTPUT.md
-python "$WordSkill/scripts/obsidian_bank.py" qc --index WORK/questions.json --answers WORK/answers.json --out OUTPUT.md
+$YAMA_SKILL_ROOT = "<absolute directory containing the currently loaded plugin SKILL.md>"
+python "$YAMA_SKILL_ROOT\scripts\yama_word_obsidian.py" parse --docx BASE.docx --work-dir WORK
 ```
 
-기본 배열은 Word 섹션 안에서 국내 시험의 최신 연도 내림차순이다. `--sort word`로 Word 배열을 선택할 수 있다. 최근 시험만 요청하면 `list`, `emit`, `qc`에 같은 `--min-year YY`를 적용한다. 기준은 국내 시험 연도다. 건양대 이력만 있는 문항은 범위에서 제외한다. 포함된 문항의 출제 이력은 모두 유지한다. Word에 공통사진 결정이 기록되어 있으면 그 연결을 사용한다. 기록이 없는 Word는 각 문항의 실제 그림 배치를 유지한다.
+Read `WORK/parse_report.json` before opening `questions.json`. Continue only when its verdict is `OK` and its section/question/image/shared-stem counts and uncertain IDs agree with the source. A 세트형 question whose stem opens with `상기` is unanswerable without its `공통지문` box, so a shared-stem count of zero in a Word file that has set questions is a source-structure problem, not an empty field. Stop and repair the Word structure when it reports a fatal reason, malformed candidate, missing content, or unexpected count. Treat both JSON files as temporary working data, not deliverables; do not hand-edit `questions.json` because later provenance gates bind it to the source Word.
+
+Replace the placeholder with this loaded plugin skill's actual directory. The `to-word` renderer imports the sibling packaged `yama-chapter-word` layout engine from that same plugin's `skills` directory; do not redirect the command to a separate local skill copy.
+
+## Draft grounded answers
+
+Before drafting `answers.json`, read [the answer contract](references/ANSWER_SPEC.md) and [the explanation quality standard with a failure and correction example](references/EXPLANATION_QUALITY.md). Work in batches of **at most ten** questions: locate lecture-note and transcript evidence, draft structured answers, then validate and repair only the reported `qid`s.
+
+- Use lecture notes and transcript as the primary evidence.
+- Never use web search.
+- Explain each option through its own relevant properties and connect them to why it fits or fails the stem. Do not substitute answer-key matching or “not the intended answer” for an explanation.
+- Use a standard textbook only for a specific answer or explanatory claim missing from **both** supplied sources, including a distractor concept even when the correct answer is known. Mark it `partial`, keep the warning short, and place the exact gap, supplement, and truthful source inside the detailed tip.
+- When lecture notes and transcript conflict, disclose both. Normally prefer the professor's direct final statement in the transcript; if that does not resolve the conflict, mark the answer uncertain.
+- Apply the answer contract's readability rules exactly: comparisons become Markdown tables, enumerations use consistent `①②③` structure, mechanisms use `→`, key terms are bold, and subjective answers begin with a definition or overview.
+- Every new or revised answer needs a separate concept synthesis beyond option-by-option explanations: one or two lines, a small table, or a causal flow in `explanation_callouts` (normally `info` titled `핵심 개념`; `example` or `important` when more suitable). Do not create `🧠 암기 포인트` or answer-level `[!abstract]`.
+- Keep the primary `[!tip] 답안` focused on the answer. Full lecture/transcript quotations are rendered later in the collapsed `[!cite]- 근거` child callout.
+
+Validate each batch:
+
+```powershell
+python "$YAMA_SKILL_ROOT\scripts\yama_word_obsidian.py" validate-answers --questions WORK/questions.json --answers WORK/answers.json
+```
+
+Do not proceed while the command returns `CHECK`.
+
+## Histology and IHC photo indications
+
+For in-scope histology/IHC photographs, include numbered **사진 Indication** by default. Read [INDICATION_SPEC.md](references/INDICATION_SPEC.md) before visual inventory or delegation. Apply professor exclusions only when the user requests them; do not infer a universal scope rule from a previous case.
+
+Verify the Word-approved originals, crops, and shared panels **before** annotation. Assign those disjoint canonical-image groups to bounded authors, each receiving the original questions/options and local RAW plus transcript PART 1 evidence. Reuse one annotated canonical image with the union of supported marks. A new identity disagreement returns `CHECK` and requires correction at the Word stage. Render through `render_indication.py`; independent reviewers inspect the original, full result, and existing 350px review preview, checking arrow endpoints and each question's explanation. Final original and annotation embeds use `|400`; inspect the actual 400px Obsidian display. Keep limited observations honest.
+
+After integrated QC passes, delegate final Obsidian integration to **exactly one** agent. It consumes the approved durable manifest and runs canonical `emit` and `qc` with `--indications`; authors must not append Markdown independently. Keep the manifest, original/derived images, and review assets after cleanup. No-photo work follows the existing commands below without a manifest. For an existing bank, use retained source Word/answers and canonical re-emission to a candidate; if those are unavailable, report the limitation rather than bypassing QC with an append patch.
+
+## Emit and verify
+
+Before emitting or reviewing Markdown, read [the output contract](references/OUTPUT_SPEC.md). Default display order is `--sort year-desc`: stable latest-year-first inside each section, ties keeping Word order. Pass `--sort word` to preserve the raw Word order instead. Neither mode moves questions across sections.
+
+To restrict the 해설 to recent exams, pass `--min-year <YY>` to `validate-answers`, `emit`, and `qc` with the same value. A question survives when the latest year in its year list is at least that value, and it is dropped whole otherwise. A surviving question keeps its full year list, so a `[21, 20, 19]` question still renders all three years. Answers are then required only for in-scope questions.
+
+```powershell
+python "$YAMA_SKILL_ROOT\scripts\yama_word_obsidian.py" emit --questions WORK/questions.json --answers WORK/answers.json --out OUTPUT.md --sort year-desc
+python "$YAMA_SKILL_ROOT\scripts\yama_word_obsidian.py" qc --questions WORK/questions.json --answers WORK/answers.json --md OUTPUT.md --sort year-desc --report WORK/qc_report.json
+```
+
+Photo-indication runs add `--indications OUTPUT.indications.json` to **both** commands, using the approved durable manifest. See [INDICATION_SPEC.md](references/INDICATION_SPEC.md) for its executable assembly sequence and review gates.
+
+The scripts own question preservation, ordering, Markdown structure, answer-callout separation, nested-callout separators, table shape, readability gates, and deterministic QC. Use the explanation quality standard’s post-writing questions for semantic review: verify each distractor’s actual concept and exclusion reason, the separate concept synthesis, evidence fit, and unresolved conflicts. Counts and deterministic QC alone cannot pass semantic explanation quality.
+
+Publish only when QC reports `"verdict":"OK"`. Then, and only then, remove its verified temporary artifacts with the exact recorded work directory:
+
+```powershell
+python "$YAMA_SKILL_ROOT\scripts\yama_word_obsidian.py" cleanup --work-dir WORK --qc-report WORK/qc_report.json
+```
+
+Keep the final Markdown, `.shared-photos.json` when present, and every original alias in `동봉 이미지/`. With photo indications, also retain the approved indication manifest and its durable review assets; follow the additional visual and native Obsidian checks in [INDICATION_SPEC.md](references/INDICATION_SPEC.md).
+
+## 매칭형 세트 정리
+
+매칭형은 **공통 발문과 보기를 공유하면서, 대상별로 알맞은 답을 대응시키는 소문항 묶음**이다. 진단법뿐 아니라 용어–정의, 기생충–감염형·감염경로 등도 해당할 수 있으며, 기존 유형 표기보다 실제 문제 구조로 판단한다.
+
+- 같은 시험·세트에서 대상만 바뀌어 나뉜 항목은 하나의 `[!question] [매칭형]`으로 묶는 방식을 우선 고려한다. 공통 발문·보기는 한 번만 두고, 대상은 소문항 목록으로 정리한다. 주제만 비슷하거나 보기·발문·출제 맥락이 다르면 별도로 유지해도 된다.
+- 보기는 `> > [!quote] 보기` 안에 한 항목씩 배치하고, 앞뒤는 부모 깊이의 빈 줄 `>`로 구분한다. `보기: 1) …`처럼 제목과 첫 선택지를 붙이지 않는다. 진단법·인체감염형처럼 보기군이 둘이면 각각 이름을 붙여 분리한다.
+- 통합해도 원래 소문항 번호·연도·문구·이미지와 소문항별 답안·근거·불확실성의 대응은 보존한다. 해설도 한 부모 콜아웃 아래에서 대상별로 구분해 읽기 쉽게 정리한다.
+- 기존 Markdown을 다듬을 때도 이 원칙을 적용한다. Word 기반 변환에서는 원본·`questions.json`을 임의로 고치거나 QC를 우회하지 않는다. 현재 렌더러/QC가 해당 통합을 지원하지 않으면 그 한계를 알리고, 자동 변환에도 반영됐다고 주장하지 않는다.
+
+## Existing Markdown to question-only Word
+
+For this reverse conversion, read the shared [Word output specification](../yama-chapter-word/references/OUTPUT_SPEC.md), identified as `yama-print/1.0.7`. It is also the required format baseline for future 2.0 upgrades.
+
+```powershell
+python "$YAMA_SKILL_ROOT\scripts\yama_word_obsidian.py" to-word --md INPUT.md --out OUTPUT.docx
+```
+
+The renderer preserves question order, the complete section heading, shared stems, original question numbers in `※ 출제 이력`, and merge notices. It removes answer blocks and display-only Markdown emphasis. The shared layout engine arranges images, checks block heights and measures actual Word pagination; inspect `OUTPUT.layout-qc.json`. Missing images, text/count mismatches, overflow, or unavailable Word measurement return `CHECK` and a nonzero exit status. A saved DOCX alone is not completion.
+
+Use byte-level duplicate evidence such as `image_dup` when present. Equal image bytes establish only file identity; they do not establish whether two exam years reused a photo or whether upstream extraction copied it. Keep that origin unconfirmed. Do not invent year-specific image differences in a merge notice, and do not trim source attachments automatically.
+
+## Stop conditions and handoff
+
+Stop rather than inventing an answer when Word parsing is structurally wrong, answer validation cannot resolve a `qid`, a claimed textbook supplement is not a proven internal-evidence gap, or QC is not `OK`.
+
+Report the final Markdown path, selected sort mode, QC verdict/counts, and any `partial`, `conflict`, or uncertain question IDs. Do not claim that the source Word was changed.

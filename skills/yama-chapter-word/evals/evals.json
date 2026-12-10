@@ -1,0 +1,26 @@
+{
+  "skill_name": "yama-chapter-word",
+  "evals": [
+    {
+      "id": 0,
+      "eval_name": "single-lecture-own-and-other",
+      "prompt": "기출 전산화 폴더의 문항 CSV와 rawmd, 동봉 이미지로 '<강의 주제>' 강의의 인쇄용 야마 Word를 만들어줘. 올해 담당은 <교수> 교수님이고, 교안 RAW MD와 참조 교수 인덱스를 같이 줄게. 교안으로 풀 수 있는 문항만 넣고, 그 교수님이 이 주제를 맡은 해의 문항을 먼저, 다른 교수가 맡은 해의 문항은 하단에 타교수 야마로 분리해줘.",
+      "expected_output": "빌더 입력 IR의 id 집합 = CSV id 집합. 작업 폴더에 input_overview.md, explore_plan.md(서로 다른 후보 수집 방식 2개 이상), 결과 칸까지 채운 verify_plan.md(확인 사항 10개), judgments.csv(문항마다 분류와 근거 또는 개별 제외 사유)가 있음. prof_years.json에 연도별 own/other/mixed/unknown 판정과 근거. 선별 표에 문항마다 분류(완전/부분/애매/풀리지 않음)와 '강의록 p.N 「인용구」' 근거. 부분·애매 문항은 확인 필요 묶음으로 한 번에 물었고, 답이 없어도 멈추지 않음. 답이 없는 문항은 자체 판정(정답이 강의록 근거로 확정되면 포함, 아니면 제외)을 judgments.csv의 자체 판정 열과 보고에 남김. 항목은 출제연도 최신순, 같은 출제연도 안에서 강의록 근거 쪽 오름차순. Word는 표지 3줄(16/13/9pt), [YY] 문두, 출제 이력 줄, 해당 교수 야마 뒤 새 쪽의 '타교수 야마' 섹션. 답 줄·정답·해설 없음. build_docx와 validate docx가 OK, Word COM spans_pages=[].",
+      "files": []
+    },
+    {
+      "id": 1,
+      "eval_name": "combined-booklet-merge-images",
+      "prompt": "1차 시험 범위 강의 세 개를 하나로 합친 기출 합본 Word를 만들어줘. 강의마다 교안이 있어. 같은 문항이 여러 해에 나왔으면 [25,23]처럼 합치고, 이미지 파일이 달라도 같은 사진이면 한 장만 넣어줘. 녹음정제본도 줄 테니 교수님이 시험에 대해 말한 내용이 있으면 정리해줘.",
+      "expected_output": "강의(주제)마다 섹션이 나뉘고 주제가 바뀌는 곳마다 새 쪽에서 시작하는 합본 docx(최종 검수 서브에이전트가 렌더된 쪽으로 확인, validate topic_page_break_missing 0).후보 수집 뒤 새 서브에이전트가 병합 후보(대소문자·띄어쓰기·선지 순서·조사 한 글자 차이를 무시하고 넓게 모은 묶음)를 모두 검토하고 메인이 다시 확인해, 계획에 걸친 merges.json 묶음마다 decision(merge/separate), 한 줄 reason, reviewed_by: llm이 있음. pending·ask_user 묶음이 남지 않고, 이미지가 다른 묶음은 이미지를 직접 본 판정 이유가 있음. 병합 항목은 최신 연도 문항의 문두·선지·이미지 한 벌만 출력하고 필요한 경우 '※ 병합 공시' 줄을 둠. [정리자 comment]에는 녹음정제본의 교수 시험 언급만 있음. validate docx의 merge_missed·unapproved_merge·merge_undecided·merge_reason_missing·merge_not_reviewed·merge_notice_missing·hidden_line_printed·answer_text_printed가 0.",
+      "files": []
+    },
+    {
+      "id": 2,
+      "eval_name": "no-transcript-no-comment",
+      "prompt": "'<강의 주제>' 기출을 교안 순서대로 야마 워드로 뽑아줘. 녹음본은 없어.",
+      "expected_output": "[정리자 comment] 섹션이 없는 docx. 항목은 강의록 근거 쪽(문항 CSV의 page가 아님) 오름차순이고 같은 쪽이면 출제연도 최신 문항이 먼저, 근거 쪽을 못 찾은 문항은 섹션 맨 뒤 p.미상. 문두 뒤에 (p.N) 표기. judgments.csv에 강의록 근거 쪽 열. 세트 문항이 흩어진 곳에는 원문 그대로의 공통지문 박스.",
+      "files": []
+    }
+  ]
+}

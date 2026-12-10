@@ -1,0 +1,4 @@
+interface:
+  display_name: "강의·녹음 통합 학습 PDF와 Word"
+  short_description: "강의록과 녹음정제본을 누락 없이 통합하고 강의록 그림·수업 반영 상태를 담은 설명형 학습 PDF·Word 제작"
+  default_prompt: "$transcript-study-pdf를 사용해 강의록(RAW)과 녹음정제본(PART 1·PART 2)의 내용을 누락 없이 부드러운 설명형 문체로 통합하고, 학습에 도움이 되는 강의록 이미지를 적극 삽입해 리디바탕 학습 PDF와 편집 가능한 Word를 만들어줘. 강의록에만 있는 내용은 수업 미언급·참고/비중 낮음·시험 제외 여부를 함께 기록하고, 기출·시험 언급을 표시한 뒤 전 페이지를 검수해줘."

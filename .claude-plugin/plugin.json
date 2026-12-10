@@ -1,6 +1,7 @@
 {
   "name": "med-education-lite",
-  "description": "Token-conscious lecture, transcript, study-document and exam-question skills with source-first answers.",
+  "version": "1.0.0",
+  "description": "Curated six-skill medical study plugin combining upstream Med Education skills, an upgraded lecture+transcript study PDF/Word skill, and single-question source-first answers.",
   "author": { "name": "Med Education Plugin contributors" },
   "homepage": "https://github.com/charley031204/med-education-lite",
   "repository": "https://github.com/charley031204/med-education-lite",

@@ -1,12 +1,13 @@
 {
   "name": "med-education-lite-marketplace",
   "owner": { "name": "charley031204" },
-  "metadata": { "description": "Independent lightweight medical education skills" },
+  "metadata": { "description": "Curated six-skill medical education workflow plugin" },
   "plugins": [
     {
       "name": "med-education-lite",
+      "version": "1.0.0",
       "source": "./",
-      "description": "Six source-faithful medical study skills with focused retrieval and reusable document builders",
+      "description": "Six curated medical study skills: upstream core skills, upgraded lecture+transcript study PDF/Word, and single-question source-first Q&A",
       "strict": true
     }
   ]

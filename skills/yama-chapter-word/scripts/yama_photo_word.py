@@ -1,4 +1,8 @@
-"""Reviewed photo groups for both Word builders; source leaves remain intact."""
+"""Reviewed photo groups of legacy (yama-print/1.0.7) Word files; source leaves remain intact.
+
+The forward shared-photo build was removed in 1.4.0. This module still audits and rebuilds
+legacy Word files that carry the embedded manifest. It renders through legacy_render.py.
+"""
 import copy
 import hashlib
 import json
@@ -12,7 +16,6 @@ from docx.shared import Cm
 from docx.text.paragraph import Paragraph
 
 import shared_photos as core
-from yama_bank import professor_in_current
 
 
 REVISION = "yama-print/1.0.7+shared-photos-1.3.4"
@@ -24,20 +27,12 @@ def sha(path):
     return hashlib.sha256(Path(path).read_bytes()).hexdigest()
 
 
-def history_entry(raw, year_tag):
-    year = year_tag(raw["year"])
-    year += "" if year == "연도미상" else "년"
-    number = raw.get("no")
-    if not number:
-        number = "번호 미상"
-    elif number not in {"무번호", "번호미상", "번호 미상"} and not number.endswith("번"):
-        number += "번"
-    return " ".join(part for part in (year, raw.get("round", ""), number) if part)
-
-
 def source_history_from_raw(raw, builder):
     """Preserve the source tag's year, examination round, and question number."""
-    return "※ 출제 이력: " + history_entry(raw, builder.ytag)
+    year = builder.ytag(raw["year"])
+    year += "" if year == "연도미상" else "년"
+    number = f"{raw['no']}번" if raw.get("no") else "번호 미상"
+    return "※ 출제 이력: " + " ".join(part for part in (year, raw.get("round", ""), number) if part)
 
 
 def source_questions(chapters, rawroot, resolve_image, *, year_prof=None, matching_table=None):
@@ -47,17 +42,17 @@ def source_questions(chapters, rawroot, resolve_image, *, year_prof=None, matchi
     year_prof, matching_table = year_prof or {}, matching_table or {}
     for ci, chapter in enumerate(chapters):
         info = matching_table.get(chapter["topic"], {})
+        past = chapter.get("past") or (info.get("past") if info.get("past") not in ("미표기", "", "—") else None)
         current = chapter.get("current") or info.get("current") or "미상"
         for qi, question in enumerate(chapter["questions"]):
             source_order += 1
             qid = question.setdefault("_source_id", f"raw-c{ci + 1:04d}-q{qi + 1:05d}")
             year = question["year"]
             year_key = f"건양대{year + 1000:02d}" if year < 0 else (f"{year:02d}" if year else "연도미상")
-            author = question.get("_explicit_prof") or next(
-                (m[year_key] for key, m in year_prof.items()
-                 if key != "default" and key in chapter["topic"] and year_key in m),
-                year_prof.get("default", {}).get(year_key))
-            other = bool(author and not professor_in_current(author, current))
+            author = next((m[year_key] for key, m in year_prof.items()
+                           if key != "default" and key in chapter["topic"] and year_key in m),
+                          year_prof.get("default", {}).get(year_key, past))
+            other = bool(author and author != current)
             question["_source_section"] = ("타 교수 야마 · " if other else "") + chapter["topic"]
             question["_source_order"] = source_order
             images = []
@@ -101,8 +96,7 @@ def prepare_review(args, chapters, rawroot, resolve_image, matching_table=None):
         return None, {"schema": SCHEMA, "verdict": "CHECK", "review_complete": False,
                       "source_image_count": sum(len(q["images"]) for q in questions),
                       "review_file": str(review_path), "issues": errors}
-    work = getattr(args, "photo_work", None)
-    output = Path(work) if work else Path(args.out) / "_photo_review"
+    output = Path(args.out) / "_photo_review"
     output.mkdir(parents=True, exist_ok=True)
     try:
         manifest = core.prepare_manifest(questions, source_digest, rawroot)
@@ -162,7 +156,7 @@ def _document_order(doc):
 
 def audit_word_payload(path, payload, manifest=None):
     """Compare actual XML text and actual relationship media with the display plan."""
-    import build_yama_docx as builder
+    import legacy_render as builder
     if manifest is None:
         try:
             envelope = core.read_docx_manifest(path)
@@ -587,7 +581,7 @@ def build_shared_photo_docx(payload, manifest, image_paths, out=None, *, out_pat
     """Rebuild a validated source payload using the same Word renderer and QC."""
     from types import SimpleNamespace
     from docx.shared import Mm
-    import build_yama_docx as builder
+    import legacy_render as builder
     from yama_layout import YamaLayout
 
     errors = core.validate_manifest(manifest, image_root=image_paths)
