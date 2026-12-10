@@ -66,52 +66,38 @@ class PluginSyncTests(unittest.TestCase):
                 for removed in ("obsidian_bank", "build_yama_docx", "yama_bank"):
                     self.assertNotIn(removed, content, f"{path} still references {removed}")
 
-    def test_transcript_study_pdf_allows_images_by_default_and_lecture_only_cards(self):
+    def test_transcript_study_pdf_lightweight_html_builder_supports_lists_tables_and_images(self):
         study_scripts = SKILLS_DIR / "transcript-study-pdf/scripts"
-        sys.path.insert(0, str(study_scripts))
-        try:
-            spec = spec_from_file_location("lite_render_study", study_scripts / "render_study.py")
-            mod = module_from_spec(spec)
-            spec.loader.exec_module(mod)
+        spec = spec_from_file_location("lite_render_study", study_scripts / "render_study.py")
+        mod = module_from_spec(spec)
+        spec.loader.exec_module(mod)
 
-            with TemporaryDirectory() as tmp:
-                work = Path(tmp)
-                (work / "transcript.md").write_text(
-                    "## PART 1\n교수: 표 2는 참고만 하세요.\n## PART 2\n핵심 개념 A.\n",
-                    encoding="utf-8",
-                )
-                (work / "lecture.md").write_text(
-                    "<!-- page 1 -->\n핵심 개념 A.\n그림 1. 기전 모식도\n<!-- page 2 -->\n강의록 전용 세부 표 2.\n",
-                    encoding="utf-8",
-                )
-                Image.new("RGB", (320, 180), "#285e70").save(work / "fig1.png")
-                data = {
-                    "title": "통합 학습 정리",
-                    "transcript": "transcript.md",
-                    "lecture": "lecture.md",
-                    "keywords": [{"runs": [{"text": "개념 A"}],
-                                  "grounding": [{"source": "lecture.md", "quote": "핵심 개념 A.", "locator": "p. 1"}]}],
-                    "key_summary": [{"runs": [{"text": "핵심 개념 A를 그림과 함께 이해합니다."}],
-                                     "grounding": [{"source": "transcript.md", "quote": "핵심 개념 A.", "locator": "PART 2"}]}],
-                    "sections": [{
-                        "title": "핵심 기전",
-                        "blocks": [
-                            {"type": "image", "path": "fig1.png", "caption": "그림 1. 기전 모식도 (강의록 p. 1)",
-                             "alt": "기전 모식도",
-                             "source": {"source": "lecture.md", "quote": "그림 1. 기전 모식도", "locator": "p. 1"}},
-                            {"type": "card", "title": "강의록 수록 · 교수 참고/비중 낮음 언급 (p. 2)",
-                             "runs": [{"text": "강의록 p. 2의 세부 표 2 내용이며, 교수님께서 참고만 하라고 언급하셨습니다."}]},
-                        ],
-                    }],
-                }
-                # Omitting include_images now defaults to allowing active lecture figures.
-                mod.validate(data, work)
-                # Explicit false still blocks images cleanly.
-                data["include_images"] = False
-                with self.assertRaises(ValueError):
-                    mod.validate(data, work)
-        finally:
-            sys.path.pop(0)
+        with TemporaryDirectory() as tmp:
+            work = Path(tmp)
+            Image.new("RGB", (320, 180), "#285e70").save(work / "fig1.png")
+            data = {
+                "title": "통합 학습 정리",
+                "professor": "합성 교수",
+                "sections": [{
+                    "chapter": 1,
+                    "title": "핵심 기전",
+                    "html": (
+                        "<p>자연스러운 설명 문단입니다.</p>"
+                        "<ul><li>불릿 항목</li></ul>"
+                        "<ol><li>번호 항목 1</li><li>번호 항목 2</li></ol>"
+                        "<table><thead><tr><th>항목</th><th>내용</th></tr></thead>"
+                        "<tbody><tr><td>A</td><td><p>첫 줄</p><ul><li>둘째 줄</li></ul></td></tr></tbody></table>"
+                        "<figure><img src='fig1.png' alt='기전 모식도'><figcaption>그림 1</figcaption></figure>"
+                        "<div class='card'><h4><span class='badge badge-note'>[강의록 수록 · 수업 미언급]</span> p.2</h4>"
+                        "<p>강의록 전용 내용입니다.</p></div>"
+                    ),
+                }],
+            }
+            html, embedded = mod.build_html(data, work)
+            self.assertEqual(len(embedded), 1)
+            self.assertIn("data:image/png;base64,", html)
+            self.assertIn("<ol><li>번호 항목 1</li>", html)
+            self.assertIn("강의록 수록 · 수업 미언급", html)
 
 
 if __name__ == "__main__":

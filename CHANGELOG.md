@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.1.0 — 2026-12-10
+
+### Simplified `transcript-study-pdf` Architecture & Enhanced Readability
+- **Drastically reduced Python boilerplate:** Removed 6 heavy/redundant scripts (`build_word_font.py`, `font_support.py`, `pdf_to_docx.py`, `prepare_study.py`, `word_to_pdf.py`, `merge_studies.py`) and the 7.4 MB `StudyRidi9-Regular.ttf` asset, replacing the rigid run-level JSON cage with a clean ~210-line `render_study.py` + `paginate_study.js` pipeline that lets the LLM author clean semantic HTML directly.
+- **Enhanced readability layout guidelines & styling (`SKILL.md`, `references/renderer.md`, `assets/study.css`):**
+  - Explicit guidance and CSS support for **Bullets (`<ul>`)**, **numbered lists (`<ol>` — `1.`, `2.`, `3.` with automatic cross-page `start` continuation)**, and **multi-line table cells (`<td>` with `<p>`, `<br>`, `<ul>`, `<ol>`)**.
+  - Added clean semantic highlight and lecture-only status badge classes (`.hl-q`, `.hl-exam`, `.badge-q`, `.badge-exam`, `.badge-note`).
+- Verified end-to-end with real Chromium A4 PDF rendering (RIDIBatang-9), `pdf2docx` editable DOCX export, and PyMuPDF bookmark PDF merging.
+
 ## 1.0.0 — 2026-12-10
 
 ### Synced Upstream Skills (`Med-education-plugin` v1.4.6 / `e25cb74`)

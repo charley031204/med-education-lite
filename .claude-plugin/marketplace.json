@@ -5,7 +5,7 @@
   "plugins": [
     {
       "name": "med-education-lite",
-      "version": "1.0.0",
+      "version": "1.1.0",
       "source": "./",
       "description": "Six curated medical study skills: upstream core skills, upgraded lecture+transcript study PDF/Word, and single-question source-first Q&A",
       "strict": true

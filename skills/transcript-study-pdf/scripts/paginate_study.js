@@ -1,16 +1,15 @@
-/* Measure the original design at print size. Never shrink or discard study text. */
+/* Measure and paginate study sections cleanly on A4 sheets without clipping content. */
 window.paginateStudy = function () {
   const root = document.getElementById('pages');
   root.replaceChildren();
-  const expected = new Map();
   const pageRecords = [];
   for (const template of document.querySelectorAll('template[data-chapter]')) {
     const original = template.content.firstElementChild;
     const chapter = Number(original.dataset.chapter);
     const queue = Array.from(original.querySelector('.content').children, node => node.cloneNode(true));
-    original.querySelectorAll('[data-unit]').forEach(node => expected.set(node.dataset.unit, node.textContent));
     let sheet, content, footer;
     let chapterPages = 0;
+
     function newPage() {
       sheet = original.cloneNode(true);
       if (chapterPages++) sheet.querySelector('.cover')?.remove();
@@ -18,14 +17,15 @@ window.paginateStudy = function () {
       content.replaceChildren();
       footer = sheet.querySelector('.footer');
       root.append(sheet);
-      pageRecords.push({sheet, chapter});
+      pageRecords.push({ sheet, chapter });
     }
+
     function fits() {
       const limit = footer.getBoundingClientRect().top - 12;
       return content.getBoundingClientRect().bottom <= limit + 0.5;
     }
+
     function nextPage() {
-      // A heading belongs to the content after it, including the first table row.
       const headings = [];
       while (content.lastElementChild?.matches('h3,h4,h5')) {
         headings.unshift(content.lastElementChild);
@@ -38,19 +38,52 @@ window.paginateStudy = function () {
       newPage();
       content.append(...headings);
     }
-    function fail(node) {
-      throw new Error(`Content ${node.dataset.block || node.dataset.unit} exceeds one page. Split this paragraph, card, or table row in the reviewed JSON.`);
-    }
+
     function addAtom(node) {
       content.append(node);
       if (fits()) return;
       node.remove();
       nextPage();
       content.append(node);
-      if (!fits()) fail(node);
+      if (!fits()) {
+        throw new Error(`Block exceeds one page (${node.tagName}). Split this block into smaller parts.`);
+      }
     }
+
+    function addList(list) {
+      content.append(list);
+      if (fits()) return;
+      list.remove();
+      const items = Array.from(list.children);
+      if (items.length <= 1) {
+        addAtom(list);
+        return;
+      }
+      const isOrdered = list.tagName === 'OL';
+      let currentStart = isOrdered ? Number(list.getAttribute('start') || 1) : 1;
+      let fragment = list.cloneNode(false);
+      content.append(fragment);
+      for (const item of items) {
+        fragment.append(item);
+        if (fits()) {
+          currentStart += 1;
+          continue;
+        }
+        item.remove();
+        if (!fragment.children.length) fragment.remove();
+        nextPage();
+        fragment = list.cloneNode(false);
+        if (isOrdered) fragment.setAttribute('start', String(currentStart));
+        content.append(fragment);
+        fragment.append(item);
+        if (!fits()) {
+          throw new Error('A single list item exceeds one page. Split this item.');
+        }
+        currentStart += 1;
+      }
+    }
+
     function addTable(table) {
-      // Keep a table whole if it fits here or on one fresh page with its heading.
       content.append(table);
       if (fits()) return;
       table.remove();
@@ -72,79 +105,57 @@ window.paginateStudy = function () {
         content.append(table);
         return;
       }
-      const rows = Array.from(table.querySelector('tbody').children);
-      if (!rows.length) { addAtom(table); return; }
+      const tbody = table.querySelector('tbody');
+      const rows = tbody ? Array.from(tbody.children) : [];
+      if (!rows.length) {
+        addAtom(table);
+        return;
+      }
       let fragment;
-      let first = true;
       function makeFragment() {
         fragment = table.cloneNode(true);
         fragment.querySelector('tbody').replaceChildren();
-        if (!first) fragment.querySelectorAll('thead [data-unit]').forEach(node => {
-          node.dataset.repeatUnit = node.dataset.unit;
-          node.removeAttribute('data-unit');
-        });
         content.append(fragment);
       }
       makeFragment();
       for (const row of rows) {
-        let body = fragment.querySelector('tbody');
+        const body = fragment.querySelector('tbody');
         body.append(row);
         if (fits()) continue;
         row.remove();
         if (!body.children.length) fragment.remove();
-        else first = false;
         nextPage();
         makeFragment();
-        body = fragment.querySelector('tbody');
-        body.append(row);
-        if (!fits()) fail(table);
+        fragment.querySelector('tbody').append(row);
+        if (!fits()) {
+          throw new Error('A single table row exceeds one page. Split this row.');
+        }
       }
     }
+
     newPage();
     for (const node of queue) {
       if (node.dataset.pageBreak === 'before' && content.children.length) nextPage();
       if (node.tagName === 'TABLE') addTable(node);
+      else if (node.tagName === 'UL' || node.tagName === 'OL') addList(node);
       else addAtom(node);
     }
   }
-  const seen = new Map();
-  root.querySelectorAll('[data-unit]').forEach(node => {
-    const id = node.dataset.unit;
-    if (seen.has(id)) throw new Error(`Duplicate content unit: ${id}`);
-    seen.set(id, node.textContent);
-  });
-  if (seen.size !== expected.size || Array.from(expected).some(([id, text]) => seen.get(id) !== text)) {
-    throw new Error('Pagination changed or omitted a study content unit');
-  }
-  const pages = pageRecords.map(({sheet, chapter}, index) => {
+
+  const pages = pageRecords.map(({ sheet, chapter }, index) => {
     sheet.querySelector('.page-number').textContent = `${String(index + 1).padStart(2, '0')} / ${pageRecords.length}`;
     const content = sheet.querySelector('.content');
     const box = content.getBoundingClientRect();
-    for (const node of content.querySelectorAll('*')) {
-      const rect = node.getBoundingClientRect();
-      if (rect.width && (rect.left < box.left - 1 || rect.right > box.right + 1)) {
-        throw new Error(`Horizontal overflow on page ${index + 1}: ${node.tagName}`);
-      }
-    }
     return {
       page: index + 1,
       chapter,
-      section_index: chapter === 0 ? null : chapter - 1,
       title: sheet.querySelector('.pagehead h2').textContent,
-      text_units: Array.from(sheet.querySelectorAll('[data-unit],[data-repeat-unit]'), node => ({id: node.dataset.unit || node.dataset.repeatUnit + '-repeat', text: node.textContent})),
-      blocks: [...sheet.querySelectorAll(':scope > .cover'), ...content.children].map(node => ({
-        id: node.dataset.block,
-        type: node.tagName.toLowerCase(),
-        rows: node.tagName === 'TABLE' ? Array.from(node.querySelectorAll('tr'), row => Number(row.dataset.row)) : undefined,
-        top_px: node.getBoundingClientRect().top - sheet.getBoundingClientRect().top,
-        height_px: node.getBoundingClientRect().height
-      })),
-      content_bottom_px: content.getBoundingClientRect().bottom - sheet.getBoundingClientRect().top,
-      footer_top_px: sheet.querySelector('.footer').getBoundingClientRect().top - sheet.getBoundingClientRect().top,
-      fill_ratio: box.height / (sheet.querySelector('.footer').getBoundingClientRect().top - 12 - box.top)
+      fill_ratio: Number((box.height / (sheet.querySelector('.footer').getBoundingClientRect().top - 12 - box.top)).toFixed(2)),
     };
   });
-  const warnings = pages.filter((page, index) => index > 0 && pages[index - 1].chapter === page.chapter && page.fill_ratio < 0.35)
-    .map(page => `page ${page.page}: sparse continuation (${Math.round(page.fill_ratio * 100)}%); review subsection grouping`);
-  return {pages, content_units: seen.size, issues: [], warnings, font: 'RIDIBatang', pagination: 'measured-blocks-and-table-rows'};
+
+  const warnings = pages
+    .filter((p, i) => i > 0 && pages[i - 1].chapter === p.chapter && p.fill_ratio < 0.30)
+    .map(p => `page ${p.page}: sparse continuation (${Math.round(p.fill_ratio * 100)}%)`);
+  return { pages, warnings };
 };

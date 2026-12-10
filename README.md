@@ -33,7 +33,7 @@ python -m pip install -r requirements.txt
 
 `transcript-study-pdf`는 Chromium(Playwright)·Word/LibreOffice 변환을, `yama-chapter-word`·`yama-word-obsidian`의 Word 실측은 Windows Word와 `pywin32`를 사용합니다. 사용할 수 없는 외부 프로그램이나 Drive 연결은 완료로 간주하지 않고 별도로 표시합니다.
 
-루트 `plugin.json`은 portable plugin 형식이고 `.claude-plugin/`에는 Claude 호환 카탈로그가 있습니다. 현재 릴리스 버전은 `1.0.0`입니다([CHANGELOG.md](CHANGELOG.md)).
+루트 `plugin.json`은 portable plugin 형식이고 `.claude-plugin/`에는 Claude 호환 카탈로그가 있습니다. 현재 릴리스 버전은 `1.1.0`입니다([CHANGELOG.md](CHANGELOG.md)).
 
 ## 검증
 
